@@ -62,10 +62,10 @@ executors at the same path, so HTCondor does not transfer files: every machine u
 
 Two environments use the same playbooks with different inventories:
 
-| Environment | Inventory           | Notes                                                       |
-| ----------- | ------------------- | ----------------------------------------------------------- |
-| Production  | `inventories/prod`  | Production pool, deployed from the `cnr-deploy` branch.     |
-| Development | `inventories/dev`   | Development pool, uses `htcondor_dev.yml` and autofs mounts. |
+| Environment | Hosted at                | Inventory          | Notes                                                        |
+| ----------- | ------------------------ | ------------------ | ------------------------------------------------------------ |
+| Production  | CNR                      | `inventories/prod` | Production pool, deployed from the `cnr-deploy` branch.      |
+| Development | CINECA (Gaia Cloud)      | `inventories/dev`  | Development pool, uses `htcondor_dev.yml` and autofs mounts. |
 
 ## Requirements
 
@@ -95,9 +95,12 @@ The Galaxy VM and the executors must mount the same shared paths:
 In addition, the executors mount CVMFS (`galaxyproject.cvmfs` role, client mode) for reference data, the Galaxy
 configuration repository and Singularity images.
 
-In the development environment the shares are mounted with autofs (`usegalaxy-eu.autofs` role, mount points defined in
-`group_vars/mountpoints.yml`). In production, `htcondor.yml` does not mount the shares: they must already be mounted on
-the executors.
+How the shares are mounted depends on the environment:
+
+- **Development (CINECA):** `htcondor_dev.yml` mounts them with autofs (`usegalaxy-eu.autofs` role, mount points
+  defined in `group_vars/mountpoints.yml`).
+- **Production (CNR):** the shares are already mounted on the VMs and the playbooks do not manage them
+  (`htcondor.yml` has no autofs role and `mount.yml` is not used).
 
 Example autofs configuration (`/etc/auto.master.d/data.autofs`, `/etc/auto.data`, `/etc/auto.usrlocal`):
 
@@ -120,15 +123,16 @@ The NFS server exports both paths with `rw,sync,no_root_squash`.
 
 | Playbook                | Targets                     | What it does                                                                                       |
 | ----------------------- | --------------------------- | -------------------------------------------------------------------------------------------------- |
-| `htcondor.yml`          | `htcondor_exec` (production) | OS setup, firewall, HTCondor installation and configuration of the CM and of the executors, CVMFS client. |
+| `htcondor.yml`          | `htcondor_exec` (production), `htcondor_cm` when edited | OS setup, firewall, HTCondor installation and configuration of the executors or of the CM, CVMFS client. |
 | `htcondor_dev.yml`      | `htcondor_exec` (development) | Same as `htcondor.yml` for the development pool, plus autofs mounts.                              |
 | `usegalaxy_it_prod.yml` | `usegalaxy_it` (Galaxy VM)  | Deploys Galaxy. It also installs HTCondor on the Galaxy VM and configures it as submit node.      |
 | `usegalaxy_it_dev.yml`  | Galaxy dev VM               | Same as above, for development.                                                                   |
 | `htcondor_submit.yml`   | `usegalaxy_it_dev`          | Old standalone submit configuration for the development pool. Not used in production.            |
 
-`htcondor.yml` writes the CM configuration on the hosts of the `htcondor_cm` group and the executor configuration on
-the hosts of the `htcondor_exec` group. The CM must be part of the hosts the play runs on: check the inventory before
-running it.
+`htcondor.yml` and `htcondor_dev.yml` run on `hosts: htcondor_exec`. They contain the tasks for both roles: the CM
+configuration is written only on the hosts of the `htcondor_cm` group, the executor configuration only on the hosts of
+the `htcondor_exec` group. To configure the Central Manager, change `hosts: htcondor_exec` to `hosts: htcondor_cm` in
+the playbook before running it (see [Deploy or update the pool](#deploy-or-update-the-pool)).
 
 ### Inventory groups
 
@@ -368,16 +372,20 @@ resubmitted job never matches and stays idle.
 
 The order is: Central Manager first, then the executors, then the Galaxy VM.
 
-```bash
-# Dry run first, check the diff
-ansible-playbook -i inventories/prod --vault-password-file <vault_pass_file> htcondor.yml --check --diff
+1. **Central Manager.** Set `hosts: htcondor_cm` in `htcondor.yml`, then run it:
 
-# CM and executors
-ansible-playbook -i inventories/prod --vault-password-file <vault_pass_file> htcondor.yml
+   ```bash
+   # Dry run first, check the diff
+   ansible-playbook -i inventories/prod --vault-password-file <vault_pass_file> htcondor.yml --check --diff
+   ansible-playbook -i inventories/prod --vault-password-file <vault_pass_file> htcondor.yml
+   ```
 
-# Galaxy VM (submit node); normally run by Jenkins
-ansible-playbook -i inventories/prod --vault-password-file <vault_pass_file> usegalaxy_it_prod.yml
-```
+2. **Executors.** Set `hosts: htcondor_exec` back in `htcondor.yml` and run the same commands.
+3. **Galaxy VM (submit node).** Normally run by Jenkins:
+
+   ```bash
+   ansible-playbook -i inventories/prod --vault-password-file <vault_pass_file> usegalaxy_it_prod.yml
+   ```
 
 For the development pool, use `-i inventories/dev` and `htcondor_dev.yml`.
 
