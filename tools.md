@@ -73,8 +73,7 @@ Notes:
 ## Monthly update (step by step)
 
 The tools are updated **by hand, once a month**. The whole update is one branch and one pull request on
-usegalaxy-it-tools, then the installation from Jenkins. Plan about half a day; the installation itself can take
-hours.
+usegalaxy-it-tools, then the installation from Jenkins.
 
 Checklist (details in the steps below):
 
