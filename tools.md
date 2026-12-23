@@ -201,7 +201,7 @@ from it with:
 cat report.log | python usegalaxy-eu-tools/scripts/generate-report.py > <path/to/file.md>
 ```
 
-Reports can be stored in [usegalaxy.it-tools-reports](https://github.com/usegalaxy-it/usegalaxy.it-tools-reports).
+The reports of the Jenkins builds are in the `reports/` directory of usegalaxy-it-tools.
 
 ## See also
 
