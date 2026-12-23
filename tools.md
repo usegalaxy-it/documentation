@@ -19,7 +19,9 @@ The tools of usegalaxy.it follow the tools of usegalaxy.eu, with three differenc
    (`excluded_revisions.yaml`);
 2. a few tools are **installed but hidden** from the tool panel: GPU tools, and revisions hidden by usegalaxy.eu that are
    used by IWC workflows (toolbox filter in infrastructure-playbook);
-3. each lockfile keeps only the **3 most recent revisions** of each tool.
+3. when a new file is imported from usegalaxy.eu, its lockfile is trimmed to the **3 most recent revisions** of each
+   tool, so that the first installation does not install every old revision. Afterwards the lockfile is not trimmed
+   again: the updates add the new revisions to it.
 
 The tools files live in [usegalaxy-it-tools](https://github.com/usegalaxy-it/usegalaxy-it-tools); the EU tools files are
 a git submodule of it. The [README](https://github.com/usegalaxy-it/usegalaxy-it-tools/blob/main/README.md) of the
@@ -37,7 +39,7 @@ repository documents every script and option; this page is the procedure.
 | `scripts/lint_all.sh` | Validates the yaml files; fails if an excluded revision is still in `files/` |
 | `scripts/install_all.sh` | Installs the lockfiles of `files/` with `shed-tools` |
 | `scripts/uninstall_excluded.py` | Uninstalls from Galaxy the excluded revisions that are installed |
-| `trim-revisions/trim_revisions.py` | Keeps the 3 most recent revisions of each tool in a lockfile |
+| `trim-revisions/trim_revisions.py` | Keeps the 3 most recent revisions of each tool: used on the lockfile of a new file |
 
 ```bash
 git clone --recurse-submodules git@github.com:usegalaxy-it/usegalaxy-it-tools.git
@@ -123,14 +125,8 @@ scripts/sync_all.sh
 ```
 
 It runs `fix-lockfile.py` and `update-tool.py` of the EU submodule on every file of `files/`, then
-`apply_exclusions.py`, which removes the excluded revisions that the update may have added back. If a lockfile has
-grown beyond 3 revisions per tool, trim it in place:
-
-```bash
-python3 trim-revisions/trim_revisions.py files/<name>.yaml.lock \
-    --output files/<name>.yaml.lock --keep 3 \
-    --report trim-revisions/reports/trim_report.<name>.tsv
-```
+`apply_exclusions.py`, which removes the excluded revisions that the update may have added back. The lockfiles of
+files already in `files/` are not trimmed: the new revisions are added to the ones already there.
 
 ### 5. Validate and review
 
