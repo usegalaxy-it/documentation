@@ -58,8 +58,11 @@ Post-build Actions:
 
 ## Usegalaxy.it Tools Update
 
-Jenkins jobs run every night at ~ 3:00 CET.  
-`usegalaxy.it-tools` installs and updates tools, saving the logs and updating tools repo with new lockfiles. It sends an email to a specified list of recipients in case of job failure.  
+The tools are updated by hand once a month: the procedure is in [Tools](./tools.md#monthly-update-step-by-step). Jenkins only
+installs what is in the lockfiles of `files/` of usegalaxy-it-tools; it does not update them.
+
+`usegalaxy.it-tools` is started by hand. It installs the lockfiles of `files/` with `scripts/install_all.sh`, writes the
+Markdown report in `reports/` and archives `report.log`. It sends an email to a specified list of recipients in case of job failure.  
 `usegalaxy.it-restart-gunicorns` is triggered if the previous job is successful. It restarts gunicorns one by one in order to make the newly installed tools visible and accessible by users.  
 `usegalaxy.it-tools-reports` job runs if the previous job is successful and transforms logs into the Markdown report, saving it to github repo. 
 
@@ -79,8 +82,7 @@ Source Code Management:
   - Branches to build: `*/main`
 
 Build Triggers:
-- Build periodically: 
-  - Schedule: `H 1 * * *` (every night at ~1:00 UTC == ~3:00 CET, minutes are set randomly)
+- none: the job is started by hand (**Build Now**) after the monthly update of the lockfiles.
 
 Build Environment:
 - Delete workspace before build starts
@@ -95,15 +97,22 @@ Build Steps:
   - Nature: `Shell`
   - Command:
 ```bash
-git checkout main
-pip install -r requirements.txt
-# create lockfiles
-make fix
-# install tools
-make install GALAXY_SERVER=$GALAXY_ADDR GALAXY_API_KEY=$GALAXY_API_KEY
-# commit lockfiles on github, allow to fail if no changes
-git add *.yaml.lock
-git commit -m "Update lock files. Jenkins Build: ${BUILD_NUMBER}" -m "https://github.com/usegalaxy-it/usegalaxy.it-tools-reports/blob/main/reports-$(date +%Y-%m)/$(date +%Y-%m-%d-%H-%M)-tools-update.md" || true
+# virtualenv and dependencies (ephemeris)
+python3 -m venv venv
+. venv/bin/activate
+pip install -r ./usegalaxy-eu-tools/requirements.txt
+
+# install the lockfiles of files/ (GALAXY_SERVER: default of the script)
+export GALAXY_API_KEY=$API_KEY
+bash ./scripts/install_all.sh
+
+# Markdown report in reports/, committed (pushed by the Git Publisher below)
+cd $WORKSPACE
+CURRENT_REPORT="$(date +%Y-%m-%d-%H-%M)-tools-update.md"
+git apply scripts-patch/generate-report.py.patch
+cat report.log | python3 usegalaxy-eu-tools/scripts/generate-report.py > reports/${CURRENT_REPORT}
+git add reports/${CURRENT_REPORT}
+git commit -m "Tools update. Jenkins Build: ${BUILD_NUMBER}" || true
 ```
 
 Post-build Actions:
