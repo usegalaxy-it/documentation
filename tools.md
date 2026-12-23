@@ -15,8 +15,8 @@
 
 The tools of usegalaxy.it follow the tools of usegalaxy.eu, with three differences:
 
-1. revisions that cannot run on usegalaxy.it, and revisions that usegalaxy.eu hides, are **not installed**
-   (`excluded_revisions.yaml`);
+1. EU files, repositories and revisions that usegalaxy.it does not want (they cannot run, or usegalaxy.eu hides them)
+   are **not imported and not installed**: every such decision is in `excluded_revisions.yaml`, so it is taken once;
 2. a few tools are **installed but hidden** from the tool panel: GPU tools, and revisions hidden by usegalaxy.eu that are
    used by IWC workflows (toolbox filter in infrastructure-playbook);
 3. when a new file is imported from usegalaxy.eu, its lockfile is trimmed to the **3 most recent revisions** of each
@@ -33,12 +33,12 @@ repository documents every script and option; this page is the procedure.
 | --- | --- |
 | `files/` | `*.yaml` (tool lists) and `*.yaml.lock` (pinned revisions): what usegalaxy.it installs |
 | `usegalaxy-eu-tools/` | Submodule: [usegalaxy-eu-tools](https://github.com/usegalaxy-eu/usegalaxy-eu-tools) |
-| `excluded_revisions.yaml` | Revisions that must not be installed, each with its reason |
+| `excluded_revisions.yaml` | What is not imported or installed, each with its reason: EU files (`skip_files`), repositories (`skip_tools`), revisions (`tools`); and the usegalaxy.it-only tools never to remove (`keep_tools`) |
 | `scripts/import_from_eu.py` | Compares the EU yaml files with `files/` and imports the differences (interactive) |
 | `scripts/sync_all.sh` | Fixes and updates the lockfiles, then removes the excluded revisions again |
-| `scripts/lint_all.sh` | Validates the yaml files; fails if an excluded revision is still in `files/` |
+| `scripts/lint_all.sh` | Validates the yaml files; fails if something excluded is still in `files/` |
 | `scripts/install_all.sh` | Installs the lockfiles of `files/` with `shed-tools` |
-| `scripts/uninstall_excluded.py` | Uninstalls from Galaxy the excluded revisions that are installed |
+| `scripts/uninstall_excluded.py` | Uninstalls from Galaxy the excluded repositories and revisions that are installed |
 | `trim-revisions/trim_revisions.py` | Keeps the 3 most recent revisions of each tool: used on the lockfile of a new file |
 
 ```bash
@@ -53,8 +53,11 @@ Installing and uninstalling need an **admin** API key of usegalaxy.it in `GALAXY
 
 | Case | Where | Effect |
 | --- | --- | --- |
-| Cannot run: no Conda environment can be built and there is no container | `excluded_revisions.yaml`, reason `cannot run` | Not installed |
-| Hidden on usegalaxy.eu | `excluded_revisions.yaml`, reason `Hidden on usegalaxy.eu` | Not installed |
+| An EU tools file usegalaxy.it does not want | `excluded_revisions.yaml`, `skip_files` | Never proposed by the import |
+| Cannot run: no Conda environment can be built and there is no container | `excluded_revisions.yaml`, `tools`, reason `cannot run` | Those revisions are not installed; a newer revision is proposed |
+| Hidden on usegalaxy.eu at every revision | `excluded_revisions.yaml`, `skip_tools` | Never imported, at any revision, future ones too |
+| Hidden on usegalaxy.eu at some revisions | `excluded_revisions.yaml`, `tools`, reason `Hidden on usegalaxy.eu` | Those revisions are not installed |
+| A tool only in usegalaxy.it | `excluded_revisions.yaml`, `keep_tools` | Never proposed for removal |
 | Hidden on usegalaxy.eu, but used by an IWC workflow | `inventories/prod/hidden_tools.yml` (infrastructure-playbook), exact tool id and version | Installed, hidden from the panel |
 | Hidden on usegalaxy.eu, in a revision that also has tools usegalaxy.eu shows | `hidden_tools.yml`, exact tool id and version | Installed, hidden from the panel (a revision cannot be uninstalled in part) |
 | GPU tools (usegalaxy.it has no GPU nodes) | `hidden_tools.yml`, regular expressions | Installed, hidden from the panel, every version |
@@ -63,12 +66,15 @@ Notes:
 
 - A hidden tool still runs when it is called by id, so workflows that use it keep working. It is not in the tool panel
   and not in the search of the UI.
-- `excluded_revisions.yaml` lists **revisions**, not tools. When usegalaxy.eu publishes a newer revision of a tool,
-  the import proposes it like any other. If the new revision is hidden on usegalaxy.eu too, add it to the list (see step 3 of the monthly update).
+- `skip_tools` blocks a whole repository; `tools` blocks only the listed revisions, so a newer revision of the same
+  repository is proposed by the import like any other. If it is hidden on usegalaxy.eu too, answer `s` in the import
+  to move the repository to `skip_tools` (step 4 of the monthly update).
+- Decisions can be added during the import (step 4) or by hand: see section 3 of the
+  [README](https://github.com/usegalaxy-it/usegalaxy-it-tools/blob/main/README.md).
 - Tools hidden by exact id and version in `hidden_tools.yml` must be updated by hand when a newer version is installed;
   GPU tools are matched by regular expression and stay hidden in every version.
-- To allow a revision again, remove it from `excluded_revisions.yaml`; to show a tool again, remove it from
-  `hidden_tools.yml`.
+- To allow a file, a tool or a revision again, remove it from `excluded_revisions.yaml`; to show a tool again, remove
+  it from `hidden_tools.yml`.
 
 ## Monthly update (step by step)
 
@@ -85,7 +91,7 @@ Checklist (details in the steps below):
 - [ ] 6. Lint passed and diff reviewed
 - [ ] 7. Pull request merged (and the infrastructure-playbook one, if `hidden_tools.yml` changed)
 - [ ] 8. Installation: dry run, then real
-- [ ] 9. Excluded revisions uninstalled (only if step 3 added exclusions)
+- [ ] 9. Excluded tools uninstalled (only if `excluded_revisions.yaml` got new entries)
 - [ ] 10. Final checks
 
 ### 1. Branch and EU submodule
@@ -113,9 +119,13 @@ Nothing is written to `files/`. The file starts with one row per EU file:
 | --- | --- | --- |
 | `identical` | nothing to do | |
 | `differs: +N -N ~N` | tools added, removed or changed in EU | check them in step 3, import in step 4 |
-| `NEW (not in files/)` | a tool file that usegalaxy.it does not have | decide whether to import it |
+| `NEW (not in files/)` | a tool file that usegalaxy.it does not have | decide whether to import it (step 4) |
+| `skip_files: <reason>` | a file usegalaxy.it does not import | nothing |
+| `(N left out by excluded_revisions.yaml)` | tools that `excluded_revisions.yaml` keeps out; they are not in the counts | nothing |
 
-Lines `excluded (excluded_revisions.yaml), not proposed` are repositories that stay out: nothing to do.
+The lines `skip_tools ..., not proposed`, `excluded revisions ..., not proposed` and `keep_tools ..., not proposed for
+removal` list the tools that `excluded_revisions.yaml` keeps out: nothing to do. **Only what is left is a decision for
+you.**
 
 Keep the file: it is the record of what you decided. Do not commit it.
 
@@ -125,15 +135,18 @@ For every tool in the `+` (new) and `~` (changed) lists of step 2:
 
 1. **Is it hidden on usegalaxy.eu?** Look for it in the tool panel of usegalaxy.eu: if it is installed there but not
    in the panel, it is hidden.
-   - Not used by any IWC workflow: add the new revisions to `excluded_revisions.yaml`, with
-     `reason: "Hidden on usegalaxy.eu: <tool id> <version>"`.
-   - Used by an IWC workflow: keep it, and add its tool id and version to `usegalaxy_it_hidden_tool_ids` in
+   - Not used by any IWC workflow: do not import it; answer `s` in step 4, so that it goes to `skip_tools` and is
+     never proposed again.
+   - Used by an IWC workflow: import it, and add its tool id and version to `usegalaxy_it_hidden_tool_ids` in
      `inventories/prod/hidden_tools.yml` (infrastructure-playbook).
 2. **Is it a GPU tool?** If no pattern in `usegalaxy_it_hidden_tool_patterns` (`hidden_tools.yml`) matches it, add one.
 3. **Is it a new version of a tool hidden by exact id** in `usegalaxy_it_hidden_tool_ids`? Add the new version.
 
 For every tool in the `-` (only in usegalaxy.it) list: it was removed from usegalaxy.eu, or it is specific to
-usegalaxy.it. **Do not remove it** unless you know why.
+usegalaxy.it. **Do not remove it** unless you know why; if it must stay, answer `k` in step 4, so that it goes to
+`keep_tools` and its removal is never proposed again.
+
+Note the decisions in `eu_diff_<YYYYMM>.txt`, next to each tool, before starting step 4.
 
 ### 4. Import
 
@@ -143,7 +156,17 @@ scripts/import_from_eu.py -f tools_iuc    # or one file at a time
 ```
 
 For each file and each list the script asks: `y` all, `n` none (default), `i` one by one, `l` list, `q` quit.
-Answer according to step 3. The script checks every edit before writing it.
+Answer according to step 3. With `i` (one by one) there are two more answers, which ask for a reason and save the
+decision in `excluded_revisions.yaml`:
+
+| Answer | On | Effect |
+| --- | --- | --- |
+| `s` | a new tool | added to `skip_tools`: never proposed again, at any revision |
+| `k` | a tool only in `files/` | added to `keep_tools`: its removal is never proposed again |
+| `s` | a `NEW` file (`Import <file> into files/?`) | added to `skip_files`: the file is never proposed again |
+
+`n` instead only skips the tool this time: it is proposed again next month. The script checks every edit before
+writing it.
 
 **Only for a file that was `NEW`**: trim its EU lockfile to the 3 most recent revisions of each tool, so that the first
 installation does not install every old revision, then check the `warning` column of the report:
@@ -194,10 +217,8 @@ Galaxy deploy **before** step 8, so that the new tools are already hidden when t
 
 ### 8. Install
 
-From Jenkins (job `usegalaxy.it-tools`, **Build with Parameters**):
-
-1. first build with `DRY_RUN` checked: the console prints the `shed-tools` commands; check that the lint stage passed;
-2. second build with `DRY_RUN` unchecked: installs, writes the report in `reports/` and archives `report.log`.
+From Jenkins: start the job `usegalaxy.it-tools` by hand. It runs `scripts/install_all.sh` on every lockfile of
+`files/`, writes the report in `reports/` and archives `report.log`. See [Jenkins](./jenkins.md).
 
 Or from the command line:
 
@@ -211,7 +232,8 @@ lockfile again with `scripts/install_all.sh files/<name>.yaml.lock`. See [Instal
 
 ### 9. Uninstall excluded revisions
 
-Only if step 3 added revisions to `excluded_revisions.yaml` and they were already installed:
+Only if this month added entries to `excluded_revisions.yaml` (`skip_tools` or `tools`) for tools that were already
+installed:
 
 ```bash
 GALAXY_API_KEY=... scripts/uninstall_excluded.py --galaxy https://usegalaxy.it                      # dry run
